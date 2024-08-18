@@ -1,0 +1,476 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>environ: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">github.com/NeedMoreVolume/environ/errors.go (100.0%)</option>
+				
+				<option value="file1">github.com/NeedMoreVolume/environ/main.go (100.0%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">package environ
+
+import (
+        "errors"
+        "strings"
+)
+
+var (
+        // ErrRequiredNotFound is the error for required variables that are not successfully loaded in the env
+        ErrRequiredNotFound = errors.New("is required but failed to load value")
+        // ErrLoading is the error for sources that are not loading properly
+        ErrLoading = errors.New("encountered error loading value")
+        // ErrInvalidFormat is the error for tags/params that are not in the correct format
+        ErrInvalidFormat = errors.New("has invalid format")
+        // ErrInvalidInput is the error for not providing a pointer to a struct
+        ErrInvalidInput = errors.New("must be a pointer to a struct")
+        // ErrUnsupportedType is the error for types that are not supported
+        ErrUnsupportedType = errors.New("has unsupported type")
+        // ErrUnsettableParam is the error for unsettable params, or unexported fields encountered in a struct
+        ErrUnsettableParam = errors.New("must be a settable parameter")
+)
+
+// EnvError implements the error interface with key infomation and some helpful text for fixing the issues with loading a config
+type EnvError struct {
+        Err   error
+        Key   string
+        Extra string
+}
+
+// Error returns a user friendly error message in the format below
+//
+//        env: &lt;key&gt; &lt;err message&gt; | extra: &lt;extra&gt;
+func (e *EnvError) Error() string <span class="cov8" title="1">{
+        var sb strings.Builder
+        sb.WriteString("env: ")
+        sb.WriteString(e.Key)
+        sb.WriteString(" ")
+        sb.WriteString(e.Err.Error())
+        if e.Extra != "" </span><span class="cov8" title="1">{
+                sb.WriteString(" | extra: ")
+                sb.WriteString(e.Extra)
+        }</span>
+        <span class="cov8" title="1">return sb.String()</span>
+}
+
+func newError(err error, key, extra string) *EnvError <span class="cov8" title="1">{
+        return &amp;EnvError{
+                Err:   err,
+                Key:   key,
+                Extra: extra,
+        }
+}</span>
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package environ
+
+import (
+        "os"
+        "reflect"
+        "strconv"
+        "strings"
+        "time"
+)
+
+const (
+        // loading tags
+        defaultTag  = "default"  // used to set a default value, any
+        envTag      = "env"      // used to get value from env, string
+        ssmTag      = "ssm"      // used to get value from AWS Parameter store, string
+        asmTag      = "asm"      // used to get value from AWS Secrets Manager, string
+        gsmTag      = "gsm"      // used to get value from GCP Secrets, string
+        swiftTag    = "swift"    // used to get value from Swift based storage
+        requiredTag = "required" // used to set requirements for env params, bool: causes errors when not loaded
+
+        // formatting tags
+        separatorTag         = "separator"    // used to select custom separators for slices and map items
+        kvSeparatorTag       = "kv_separator" // used to select custom separators for key value pairs in maps
+        timeFormatTag        = "time_format"  // used to select time format for time values
+        unixFormatValue      = "unix"         // used to flag that a time value should be parsed from a unix timestamp
+        unixMilliFormatValue = "unix_milli"   // used to flag that a time value should be parsed from a unix millisecond timestamp
+        unixNanoFormatValue  = "unix_nano"    // used to flag that a tinme value should be parsed from a unix nanosecond timestamp
+
+        // defaults
+        defaultSeparator   = ","
+        defaultKvSeparator = ":"
+
+        // misc helpers
+        durationUnits = "smh"
+)
+
+// Load fills the config with values based on tags provided on the struct
+func Load(config any) error <span class="cov8" title="1">{
+        configStruct, err := validateConfig(config)
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">err = handleStruct(configStruct)
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">return nil</span>
+}
+
+// validates that a config is a pointer to a struct
+func validateConfig(config any) (reflect.Value, error) <span class="cov8" title="1">{
+        var output reflect.Value
+        ptrRef := reflect.ValueOf(config)
+        if ptrRef.Kind() != reflect.Pointer </span><span class="cov8" title="1">{
+                return output, newError(ErrInvalidInput, "config", "must be provided a pointer to a struct")
+        }</span>
+        <span class="cov8" title="1">output = ptrRef.Elem()
+        if output.Kind() != reflect.Struct </span><span class="cov8" title="1">{
+                return output, newError(ErrInvalidInput, "config", "must be provided a pointer to a struct")
+        }</span>
+        <span class="cov8" title="1">return output, nil</span>
+}
+
+// wraps handling fields of a struct
+func handleStruct(input reflect.Value) error <span class="cov8" title="1">{
+        var (
+                inputType = input.Type()
+                err       error
+        )
+        for i := 0; i &lt; input.NumField(); i++ </span><span class="cov8" title="1">{
+                var (
+                        field       = input.Field(i)
+                        structField = inputType.Field(i)
+                )
+                if !field.CanSet() </span><span class="cov8" title="1">{
+                        return newError(ErrUnsettableParam, structField.Name, "")
+                }</span>
+                <span class="cov8" title="1">switch field.Kind() </span>{
+                case reflect.Struct:<span class="cov8" title="1">
+                        if field.Type() == reflect.TypeOf(time.Time{}) </span><span class="cov8" title="1">{
+                                err = handleField(field, structField)
+                        }</span> else<span class="cov8" title="1"> {
+                                err = handleStruct(field)
+                        }</span>
+                default:<span class="cov8" title="1">
+                        err = handleField(field, structField)</span>
+                }
+                <span class="cov8" title="1">if err != nil </span><span class="cov8" title="1">{
+                        return err
+                }</span>
+        }
+
+        <span class="cov8" title="1">return nil</span>
+}
+
+// wraps reading and setting a param value
+func handleField(input reflect.Value, structField reflect.StructField) error <span class="cov8" title="1">{
+        value, err := getValue(structField)
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if value != "" </span><span class="cov8" title="1">{
+                err = setValue(structField, input, value)
+                if err != nil </span><span class="cov8" title="1">{
+                        return err
+                }</span>
+        }
+        <span class="cov8" title="1">return nil</span>
+}
+
+// reads value from env/stores based on field tags
+func getValue(structField reflect.StructField) (string, error) <span class="cov8" title="1">{
+        var (
+                value    = structField.Tag.Get(defaultTag)
+                required bool
+                loaded   bool
+                err      error
+        )
+        t, found := structField.Tag.Lookup(requiredTag)
+        if found </span><span class="cov8" title="1">{
+                required, err = strconv.ParseBool(t)
+                if err != nil </span><span class="cov8" title="1">{
+                        return value, newError(ErrInvalidFormat, structField.Name, "required tag value is not a valid boolean representation")
+                }</span>
+        }
+        // check env
+        <span class="cov8" title="1">t, found = structField.Tag.Lookup(envTag)
+        if found </span><span class="cov8" title="1">{
+                v := os.Getenv(t)
+                if v != "" </span><span class="cov8" title="1">{
+                        loaded = true
+                        value = v
+                }</span>
+        }
+        // check if the field is required but not found/loaded
+        <span class="cov8" title="1">if required &amp;&amp; !loaded </span><span class="cov8" title="1">{
+                return value, newError(ErrRequiredNotFound, structField.Name, "required field not loaded")
+        }</span>
+
+        <span class="cov8" title="1">return value, nil</span>
+}
+
+// set will set the loaded value to the param, or return an error
+func setValue(structField reflect.StructField, param reflect.Value, value string) error <span class="cov8" title="1">{
+        switch param.Type().Kind() </span>{
+        case reflect.Bool:<span class="cov8" title="1">
+                v, err := strconv.ParseBool(value)
+                if err != nil </span><span class="cov8" title="1">{
+                        return newError(ErrInvalidFormat, structField.Name, "value is not a valid boolean representation")
+                }</span>
+                <span class="cov8" title="1">param.SetBool(v)</span>
+        case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:<span class="cov8" title="1">
+                var (
+                        v   int64
+                        err error
+                )
+                // handle parsing a stringified time.Duration env value
+                if param.Type() == reflect.TypeOf(time.Duration(0)) &amp;&amp; strings.ContainsAny(value, durationUnits) </span><span class="cov8" title="1">{
+                        var dur time.Duration
+                        dur, err = time.ParseDuration(value)
+                        v = dur.Nanoseconds()
+                }</span> else<span class="cov8" title="1"> {
+                        v, err = strconv.ParseInt(value, 0, param.Type().Bits())
+                }</span>
+                <span class="cov8" title="1">if err != nil </span><span class="cov8" title="1">{
+                        return newError(ErrInvalidFormat, structField.Name, "value is not a valid integer representation")
+                }</span>
+                <span class="cov8" title="1">if v != 0 </span><span class="cov8" title="1">{
+                        param.SetInt(v)
+                }</span>
+        case reflect.Float32, reflect.Float64:<span class="cov8" title="1">
+                v, err := strconv.ParseFloat(value, param.Type().Bits())
+                if err != nil </span><span class="cov8" title="1">{
+                        return newError(ErrInvalidFormat, structField.Name, "value is not a valid float representation")
+                }</span>
+                <span class="cov8" title="1">param.SetFloat(v)</span>
+        case reflect.Map:<span class="cov8" title="1">
+                var (
+                        separator   = getSeparator(structField.Tag)
+                        values      = strings.Split(value, separator)
+                        kvSeparator = getKvSeparator(structField.Tag)
+                        t           = reflect.MakeMapWithSize(param.Type(), len(values))
+                )
+                for i := range values </span><span class="cov8" title="1">{
+                        var (
+                                kv    = strings.Split(values[i], kvSeparator)
+                                key   = reflect.New(param.Type().Key()).Elem()
+                                value = reflect.New(param.Type().Elem()).Elem()
+                        )
+                        if len(kv) != 2 </span><span class="cov8" title="1">{
+                                return newError(ErrInvalidFormat, structField.Name, "a map item has more than one kv_separator")
+                        }</span>
+                        <span class="cov8" title="1">err := setValue(structField, key, kv[0])
+                        if err != nil </span><span class="cov8" title="1">{
+                                return err
+                        }</span>
+                        <span class="cov8" title="1">err = setValue(structField, value, kv[1])
+                        if err != nil </span><span class="cov8" title="1">{
+                                return err
+                        }</span>
+                        <span class="cov8" title="1">t.SetMapIndex(key, value)</span>
+                }
+                <span class="cov8" title="1">param.Set(t)</span>
+        case reflect.Slice:<span class="cov8" title="1">
+                values := strings.Split(value, getSeparator(structField.Tag))
+                param.Grow(len(values))
+                param.SetCap(len(values))
+                param.SetLen(len(values))
+                for i := range values </span><span class="cov8" title="1">{
+                        err := setValue(structField, param.Index(i), values[i])
+                        if err != nil </span><span class="cov8" title="1">{
+                                return err
+                        }</span>
+                }
+        case reflect.String:<span class="cov8" title="1">
+                param.SetString(value)</span>
+        case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:<span class="cov8" title="1">
+                val, err := strconv.ParseUint(value, 0, param.Type().Bits())
+                if err != nil </span><span class="cov8" title="1">{
+                        return newError(ErrInvalidFormat, structField.Name, "value is not a valid uint representation")
+                }</span>
+                <span class="cov8" title="1">param.SetUint(val)</span>
+        case reflect.Struct:<span class="cov8" title="1">
+                if param.Type() == reflect.TypeOf(time.Time{}) </span><span class="cov8" title="1">{
+                        return setTimeValue(structField, param, value)
+                }</span>
+
+                <span class="cov8" title="1">fallthrough</span>
+        default:<span class="cov8" title="1">
+                return newError(ErrUnsupportedType, structField.Name, "provided type is not supported in this version")</span>
+        }
+
+        <span class="cov8" title="1">return nil</span>
+}
+
+func getSeparator(structTag reflect.StructTag) string <span class="cov8" title="1">{
+        separator := defaultSeparator
+        // get the separator from the tags
+        if s, ok := structTag.Lookup(separatorTag); ok </span><span class="cov8" title="1">{
+                separator = s
+        }</span>
+        <span class="cov8" title="1">return separator</span>
+}
+
+func getKvSeparator(structTag reflect.StructTag) string <span class="cov8" title="1">{
+        separator := defaultKvSeparator
+        // get the separator from the tags
+        if s, ok := structTag.Lookup(kvSeparatorTag); ok </span><span class="cov8" title="1">{
+                separator = s
+        }</span>
+        <span class="cov8" title="1">return separator</span>
+}
+
+func setTimeValue(structField reflect.StructField, param reflect.Value, value string) error <span class="cov8" title="1">{
+        var t time.Time
+        timeFormat := getTimeFormat(structField.Tag)
+        switch timeFormat </span>{
+        case unixFormatValue:<span class="cov8" title="1">
+                ts, err := strconv.ParseInt(value, 10, 64)
+                if err != nil </span><span class="cov8" title="1">{
+                        return newError(ErrInvalidFormat, structField.Name, "value is not a valid time representation")
+                }</span>
+                <span class="cov8" title="1">t = time.Unix(ts, 0)</span>
+        case unixMilliFormatValue:<span class="cov8" title="1">
+                ts, err := strconv.ParseInt(value, 10, 64)
+                if err != nil </span><span class="cov8" title="1">{
+                        return newError(ErrInvalidFormat, structField.Name, "value is not a valid time representation")
+                }</span>
+                <span class="cov8" title="1">t = time.UnixMilli(ts)</span>
+        case unixNanoFormatValue:<span class="cov8" title="1">
+                ts, err := strconv.ParseInt(value, 10, 64)
+                if err != nil </span><span class="cov8" title="1">{
+                        return newError(ErrInvalidFormat, structField.Name, "value is not a valid time representation")
+                }</span>
+                <span class="cov8" title="1">t = time.Unix(0, ts)</span>
+        default:<span class="cov8" title="1">
+                if !hasTimeRefTokens(timeFormat) </span><span class="cov8" title="1">{
+                        return newError(ErrInvalidFormat, structField.Name, "time_format is not a valid time format for parsing, see https://pkg.go.dev/time#Parse")
+                }</span>
+                <span class="cov8" title="1">var err error
+                t, err = time.Parse(timeFormat, value)
+                if err != nil </span><span class="cov8" title="1">{
+                        return newError(ErrInvalidFormat, structField.Name, "value is not a valid time representation")
+                }</span>
+        }
+        <span class="cov8" title="1">param.Set(reflect.ValueOf(t.UTC()))
+        return nil</span>
+}
+
+func hasTimeRefTokens(layout string) bool <span class="cov8" title="1">{
+        refTokens := []string{
+                "2006", "06",
+                "01", "1", "Jan", "January",
+                "02", "_2", "2", "Mon", "Monday",
+                "15", "3", "03",
+                "04", "4",
+                "05", "5",
+                "PM", "pm",
+                "MST",
+                "-0700", "-07:00", "-07", "Z0700", "Z07:00", "Z07",
+        }
+        for _, t := range refTokens </span><span class="cov8" title="1">{
+                if strings.Contains(layout, t) </span><span class="cov8" title="1">{
+                        return true
+                }</span>
+        }
+        <span class="cov8" title="1">return false</span>
+}
+
+func getTimeFormat(structTag reflect.StructTag) string <span class="cov8" title="1">{
+        if format, ok := structTag.Lookup(timeFormatTag); ok </span><span class="cov8" title="1">{
+                return format
+        }</span>
+        <span class="cov8" title="1">return time.RFC3339</span>
+}
+
+
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
